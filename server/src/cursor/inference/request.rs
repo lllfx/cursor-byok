@@ -69,7 +69,7 @@ pub fn compile(
             parameters: tool
                 .parameters
                 .as_ref()
-                .map(struct_json)
+                .map(tool_parameters)
                 .unwrap_or(json!({"type":"object","properties":{}})),
         });
     }
@@ -201,6 +201,17 @@ pub fn compile(
         model: spec,
         history,
     })
+}
+
+/// Cursor 3.28+ sends the AI SDK schema object (`{"jsonSchema": <schema>}`)
+/// instead of the bare JSON Schema that Cursor 3.27 sent.
+fn tool_parameters(value: &prost_types::Struct) -> Value {
+    match struct_json(value) {
+        Value::Object(mut fields) if fields.len() == 1 && fields.contains_key("jsonSchema") => {
+            fields.remove("jsonSchema").unwrap()
+        }
+        schema => schema,
+    }
 }
 
 pub(super) fn struct_json(value: &prost_types::Struct) -> Value {

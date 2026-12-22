@@ -719,3 +719,57 @@ async fn inference_run_request_is_not_decoded_as_agent_state() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn cursor_3_28_wrapped_tool_schema_reaches_provider_unwrapped() {
+    let h = Harness::new().await;
+    let (session, mut rx) = h.start().await;
+    h.provider.push(vec![ModelEvent::Done(FinishReason::Stop)]);
+    let schema = serde_json::json!({
+        "type": "object",
+        "properties": {"url": {"type": "string"}},
+        "required": ["url"]
+    });
+    let wrapped = serde_json::json!({ "jsonSchema": schema.clone() });
+    let request = pb::InferenceStreamRequest {
+        messages: vec![text(pb::InferenceMessageRole::User, "Fetch")],
+        tools: vec![pb::InferenceAgentTool {
+            name: "web_fetch".into(),
+            description: "Fetch a URL".into(),
+            parameters: Some(prost_struct(&wrapped)),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    h.append(1, invoke("wrapped", request)).await;
+    assert!(completed(&mut rx, "wrapped").await.1.error.is_none());
+    assert_eq!(h.provider.requests()[0].prompt.tools[0].parameters, schema);
+    session.close();
+}
+
+fn prost_struct(value: &serde_json::Value) -> prost_types::Struct {
+    let serde_json::Value::Object(fields) = value else {
+        panic!("struct fixture must be an object");
+    };
+    prost_types::Struct {
+        fields: fields
+            .iter()
+            .map(|(key, value)| (key.clone(), prost_value(value)))
+            .collect(),
+    }
+}
+
+fn prost_value(value: &serde_json::Value) -> prost_types::Value {
+    use prost_types::value::Kind;
+    let kind = match value {
+        serde_json::Value::Null => Kind::NullValue(0),
+        serde_json::Value::Bool(value) => Kind::BoolValue(*value),
+        serde_json::Value::Number(value) => Kind::NumberValue(value.as_f64().unwrap()),
+        serde_json::Value::String(value) => Kind::StringValue(value.clone()),
+        serde_json::Value::Array(values) => Kind::ListValue(prost_types::ListValue {
+            values: values.iter().map(prost_value).collect(),
+        }),
+        serde_json::Value::Object(_) => Kind::StructValue(prost_struct(value)),
+    };
+    prost_types::Value { kind: Some(kind) }
+}
