@@ -160,12 +160,12 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
       <FormField label={t("显示名称")} hint={t("仅用于界面展示，不会改变发送给模型服务的模型名称。")}> <TextInput placeholder={t("例如：主力模型")} value={draft.model.display_name} onChange={(event) => setModel({ display_name: event.target.value })} /></FormField>
       <FormField className={styles.fullWidth} label={t("备注")} hint={t("显示在 Cursor 模型说明中。")}> <TextInput placeholder={t("请输入模型备注")} value={draft.model.tooltip_data} onChange={(event) => setModel({ tooltip_data: event.target.value })} /></FormField>
 
-      <FormField label={t("上下文窗口 Token")} hint={t("留空时使用默认值。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用默认值")} value={draft.model.context_window_tokens ?? ""} onChange={(event) => setModel({ context_window_tokens: numberValue(event.target.value) })} /></FormField>
+      <FormField label={t("上下文窗口 Token")} hint={t("Cursor 默认选中此档位，接近上限时自动压缩对话。")}> <Select ariaLabel={t("上下文窗口 Token")} value={String(draft.model.context_window_tokens ?? "")} options={tokenOptions(CONTEXT_WINDOWS, t("默认（200K）"), draft.model.context_window_tokens)} onChange={(value) => setModel({ context_window_tokens: numberValue(value) })} /></FormField>
       {draft.model.type === "openai" ? <>
-        <FormField label={t("最大输出 Token")} hint={t("留空时使用默认值。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用默认值")} value={draft.model.max_completion_tokens ?? ""} onChange={(event) => setModel({ max_completion_tokens: numberValue(event.target.value) })} /></FormField>
+        <FormField label={t("最大输出 Token")}> <Select ariaLabel={t("最大输出 Token")} value={String(draft.model.max_completion_tokens ?? "")} options={tokenOptions(MAX_OUTPUTS, t("默认（由服务决定）"), draft.model.max_completion_tokens)} onChange={(value) => setModel({ max_completion_tokens: numberValue(value) })} /></FormField>
         <FormField label={t("推理强度")}> <Select ariaLabel={t("推理强度")} value={draft.model.reasoning_effort ?? ""} options={effortOptions(true)} onChange={(value) => setModel({ reasoning_effort: value || null })} /></FormField>
       </> : <>
-        <FormField label={t("最大输出 Token")} hint={t("留空时使用默认值。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用默认值")} value={draft.model.anthropic_max_tokens ?? ""} onChange={(event) => setModel({ anthropic_max_tokens: numberValue(event.target.value) })} /></FormField>
+        <FormField label={t("最大输出 Token")}> <Select ariaLabel={t("最大输出 Token")} value={String(draft.model.anthropic_max_tokens ?? "")} options={tokenOptions(MAX_OUTPUTS, t("默认（65K）"), draft.model.anthropic_max_tokens)} onChange={(value) => setModel({ anthropic_max_tokens: numberValue(value) })} /></FormField>
         <FormField label={t("思考强度")}> <Select ariaLabel={t("思考强度")} value={draft.model.anthropic_thinking_effort ?? "xhigh"} options={effortOptions(false)} onChange={(anthropic_thinking_effort) => setModel({ anthropic_thinking_effort })} /></FormField>
         <FormField label={t("思考预算 Token")} hint={t("留空时使用 adaptive thinking。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用 adaptive thinking")} value={draft.model.thinking_budget_tokens ?? ""} onChange={(event) => setModel({ thinking_budget_tokens: numberValue(event.target.value) })} /></FormField>
       </>}
@@ -205,6 +205,35 @@ function ToggleJsonField({ label, enabled, text, onEnabledChange, onTextChange }
     <label><span>{label}</span><Switch label={label} checked={enabled} onChange={onEnabledChange} /></label>
     {enabled && <JsonEditor ariaLabel={label} value={text} onChange={onTextChange} />}
   </div>;
+}
+
+// Matches the context choices cursor-byok offers in Cursor's model picker.
+const CONTEXT_WINDOWS = [
+  { tokens: 200_000, label: "200K" },
+  { tokens: 356_000, label: "356K" },
+  { tokens: 500_000, label: "500K" },
+  { tokens: 800_000, label: "800K" },
+  { tokens: 1_000_000, label: "1M" },
+];
+
+const MAX_OUTPUTS = [
+  { tokens: 8_000, label: "8K" },
+  { tokens: 16_000, label: "16K" },
+  { tokens: 32_000, label: "32K" },
+  { tokens: 64_000, label: "64K" },
+  { tokens: 128_000, label: "128K" },
+];
+
+// "" is the unset default; a saved value outside the choices stays selectable.
+function tokenOptions(choices: { tokens: number; label: string }[], defaultLabel: string, current: number | null) {
+  const options = [
+    { value: "", label: defaultLabel },
+    ...choices.map(({ tokens, label }) => ({ value: String(tokens), label })),
+  ];
+  if (current !== null && !choices.some(({ tokens }) => tokens === current)) {
+    options.push({ value: String(current), label: current.toLocaleString() });
+  }
+  return options;
 }
 
 function effortOptions(optional: boolean) {

@@ -229,21 +229,29 @@ const EFFORTS: [(&str, &str); 5] = [
 ];
 const DEFAULT_CONTEXT: &str = "200k";
 
-fn context_options(context_window_tokens: Option<u64>) -> Vec<(String, String)> {
+/// Context choices offered in Cursor's model picker, and the one selected by
+/// default: the saved context window when set, otherwise 200K.
+fn context_options(context_window_tokens: Option<u64>) -> (Vec<(String, String)>, String) {
     let mut contexts = CONTEXTS
         .into_iter()
         .map(|(value, display_name)| (value.to_owned(), display_name.to_owned()))
         .collect::<Vec<_>>();
-    if let Some(tokens) = context_window_tokens {
+    let Some(tokens) = context_window_tokens else {
+        return (contexts, DEFAULT_CONTEXT.to_owned());
+    };
+    let existing = contexts
+        .iter()
+        .find(|(existing, _)| parse_token_count(existing) == Some(tokens))
+        .map(|(value, _)| value.clone());
+    let default = existing.unwrap_or_else(|| {
         let value = tokens.to_string();
-        let duplicate = contexts
-            .iter()
-            .any(|(existing, _)| parse_token_count(existing) == Some(tokens));
-        if !duplicate {
-            contexts.push((value, format!("{} (Custom)", format_token_count(tokens))));
-        }
-    }
-    contexts
+        contexts.push((
+            value.clone(),
+            format!("{} (Custom)", format_token_count(tokens)),
+        ));
+        value
+    });
+    (contexts, default)
 }
 
 pub async fn available_models(
@@ -451,13 +459,14 @@ fn unary_payload(body: &Bytes) -> Result<(bool, &[u8])> {
 }
 
 fn available_model(model: &ModelConfig) -> AvailableModel {
-    let contexts = context_options(model.context_window_tokens);
+    let (contexts, default_context) = context_options(model.context_window_tokens);
     let tooltip = model_tooltip(model);
     let variants = model_variants(
         &model.model_hash,
         &model.display_name,
         &tooltip,
         &contexts,
+        &default_context,
         true,
     );
     let legacy_slugs = variants
@@ -584,6 +593,7 @@ fn model_variants(
     display_name: &str,
     tooltip: &TooltipData,
     contexts: &[(String, String)],
+    default_context: &str,
     thinking: bool,
 ) -> Vec<ModelVariant> {
     // 非思考模型没有 Effort 轴,变体网格只剩 Context × Fast。
@@ -606,8 +616,11 @@ fn model_variants(
                     name,
                     display_name,
                     tooltip,
-                    context,
-                    context_name,
+                    VariantContext {
+                        value: context,
+                        name: context_name,
+                        is_default: context == default_context,
+                    },
                     *effort,
                     fast,
                 ));
@@ -617,17 +630,28 @@ fn model_variants(
     variants
 }
 
+/// One context choice of a model variant; the default one is shown without a suffix.
+struct VariantContext<'a> {
+    value: &'a str,
+    name: &'a str,
+    is_default: bool,
+}
+
 fn model_variant(
     name: &str,
     display_name: &str,
     tooltip: &TooltipData,
-    context: &str,
-    context_name: &str,
+    context: VariantContext<'_>,
     effort: Option<(&str, &str)>,
     fast: bool,
 ) -> ModelVariant {
+    let VariantContext {
+        value: context,
+        name: context_name,
+        is_default: default_context,
+    } = context;
     let mut suffix = Vec::with_capacity(3);
-    if context != DEFAULT_CONTEXT {
+    if !default_context {
         suffix.push(context_name);
     }
     if let Some((_, effort_name)) = effort {
@@ -644,8 +668,7 @@ fn model_variant(
             "{display_name} <span style=\"color: var(--cursor-text-tertiary);\">{suffix}</span>"
         )
     };
-    let is_default =
-        context == DEFAULT_CONTEXT && !fast && effort.is_none_or(|(effort, _)| effort == "high");
+    let is_default = default_context && !fast && effort.is_none_or(|(effort, _)| effort == "high");
     let mut parameter_values = vec![ModelParameterValue {
         id: "context".into(),
         value: context.into(),
@@ -695,8 +718,15 @@ fn available_plugin_model(model: &PluginModelDescriptor) -> AvailableModel {
         markdown_content: model.description.clone(),
     };
     // Effort 与上下文档位由宿主统一提供,与内置模型一致;插件不再声明这两项。
-    let contexts = context_options(None);
-    let variants = model_variants(&model.id, &model.display_name, &tooltip, &contexts, true);
+    let (contexts, default_context) = context_options(None);
+    let variants = model_variants(
+        &model.id,
+        &model.display_name,
+        &tooltip,
+        &contexts,
+        &default_context,
+        true,
+    );
     let legacy_slugs = variants
         .iter()
         .filter_map(|variant| variant.legacy_slug.clone())
@@ -858,5 +888,29 @@ mod tests {
             nudge.models_with_no_default_switch,
             vec!["local-model-hash"]
         );
+    }
+
+    fn default_context(model: &ModelConfig) -> String {
+        let variant = available_model(model)
+            .variants
+            .into_iter()
+            .find(|variant| variant.is_default_non_max_config == Some(true))
+            .expect("default variant");
+        variant
+            .parameter_values
+            .into_iter()
+            .find(|parameter| parameter.id == "context")
+            .expect("context parameter")
+            .value
+    }
+
+    #[test]
+    fn cursor_defaults_to_the_saved_context_window() {
+        let mut model = model();
+        assert_eq!(default_context(&model), "200k");
+        model.context_window_tokens = Some(1_000_000);
+        assert_eq!(default_context(&model), "1m");
+        model.context_window_tokens = Some(300_000);
+        assert_eq!(default_context(&model), "300000");
     }
 }
