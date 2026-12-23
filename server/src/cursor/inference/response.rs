@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Output {
+    /// Reported to Cursor as `max_tokens`; Cursor only triggers background
+    /// summarization when this is positive.
+    context_window_tokens: Option<u64>,
     text: String,
     thinking: String,
     reasoning: Vec<pb::InferenceReasoningPart>,
@@ -20,6 +23,13 @@ struct Tool {
 }
 
 impl Output {
+    pub fn new(context_window_tokens: Option<u64>) -> Self {
+        Self {
+            context_window_tokens,
+            ..Default::default()
+        }
+    }
+
     pub fn event(&mut self, event: ModelEvent) -> Result<Vec<pb::InferenceStreamResponse>> {
         use pb::inference_stream_response::Response as R;
         let responses = match event {
@@ -117,8 +127,8 @@ impl Output {
                         output_tokens: count(usage.output_tokens),
                         cache_read_tokens: count(usage.cache_read_tokens),
                         cache_write_tokens: count(usage.cache_write_tokens),
+                        max_tokens: count(self.context_window_tokens),
                         reasoning_tokens: usage.reasoning_tokens.map(|v| count(Some(v))),
-                        ..Default::default()
                     }),
                 ]
             }

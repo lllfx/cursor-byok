@@ -41,12 +41,17 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
+        Self::with_context_window(None).await
+    }
+
+    async fn with_context_window(context_window_tokens: Option<u64>) -> Self {
         let (directory, store) = fixtures::temp_store().await;
         let model = store
             .create_model(
                 &serde_json::from_value(serde_json::json!({
                     "display_name":"Test", "type":"openai", "base_url":"https://example.com",
-                    "api_key":"test", "tooltip_data":"Test model", "model_id":"gpt-test"
+                    "api_key":"test", "tooltip_data":"Test model", "model_id":"gpt-test",
+                    "context_window_tokens": context_window_tokens
                 }))
                 .unwrap(),
             )
@@ -125,21 +130,31 @@ impl Harness {
     }
 
     async fn start(&self) -> (Session, UnboundedReceiver<Bytes>) {
+        let (session, receiver, _) = self.start_run(self.run()).await;
+        (session, receiver)
+    }
+
+    async fn start_run(
+        &self,
+        run: pb::run_inference_client_message::Message,
+    ) -> (Session, UnboundedReceiver<Bytes>, pb::RunInferenceRunReady) {
         let session = self.registry.inference().session("session").await.unwrap();
-        self.append(0, self.run()).await;
+        self.append(0, run).await;
         let mut receiver = session.subscribe();
         loop {
             if let Some(pb::run_inference_server_message::Message::RunReady(ready)) =
                 next(&mut receiver).await.message
             {
-                assert_eq!(ready.resolved_model.unwrap().model_id, self.model);
-                assert_eq!(ready.prompt_model_metadata.unwrap().prompt_version, "v1");
+                assert_eq!(ready.resolved_model.as_ref().unwrap().model_id, self.model);
+                assert_eq!(
+                    ready.prompt_model_metadata.as_ref().unwrap().prompt_version,
+                    "v1"
+                );
                 assert!(!ready.accepts_delta_invocations);
                 assert!(ready.request_compression.is_none());
-                break;
+                return (session, receiver, ready);
             }
         }
-        (session, receiver)
     }
 }
 
@@ -772,4 +787,88 @@ fn prost_value(value: &serde_json::Value) -> prost_types::Value {
         serde_json::Value::Object(_) => Kind::StructValue(prost_struct(value)),
     };
     prost_types::Value { kind: Some(kind) }
+}
+
+/// Cursor only starts background summarization when the reported usage
+/// carries a positive `max_tokens`; without it a conversation grows until the
+/// provider rejects the prompt as too long.
+async fn reported_max_tokens(h: &Harness, context: Option<&str>) -> i32 {
+    let (session, mut rx) = h.start().await;
+    h.provider.push(vec![
+        ModelEvent::Usage(cursor_server::model::Usage {
+            input_tokens: Some(10),
+            output_tokens: Some(2),
+            ..Default::default()
+        }),
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let request = pb::InferenceStreamRequest {
+        messages: vec![text(pb::InferenceMessageRole::User, "Hi")],
+        requested_model: context.map(|value| pb::InferenceRequestedModel {
+            model_id: h.model.clone(),
+            parameters: vec![pb::InferenceModelParameterValue {
+                id: "context".into(),
+                value: value.into(),
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    h.append(1, invoke("usage", request)).await;
+    let (responses, end) = completed(&mut rx, "usage").await;
+    assert!(end.error.is_none());
+    session.close();
+    responses
+        .into_iter()
+        .find_map(|r| match r.response {
+            Some(pb::inference_stream_response::Response::ExtendedUsage(usage)) => {
+                Some(usage.max_tokens)
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[tokio::test]
+async fn usage_reports_cursor_selected_context_window_as_max_tokens() {
+    let h = Harness::with_context_window(Some(200_000)).await;
+    assert_eq!(reported_max_tokens(&h, Some("1m")).await, 1_000_000);
+}
+
+#[tokio::test]
+async fn usage_reports_saved_context_window_when_cursor_selects_none() {
+    let h = Harness::with_context_window(Some(500_000)).await;
+    assert_eq!(reported_max_tokens(&h, None).await, 500_000);
+}
+
+/// Without explicit background thresholds Cursor never starts proactive
+/// summarization, so RunReady must carry them alongside the context window.
+#[tokio::test]
+async fn run_ready_advertises_context_window_and_background_summarization() {
+    let h = Harness::with_context_window(Some(500_000)).await;
+    let mut run = h.run();
+    if let pb::run_inference_client_message::Message::RunRequest(request) = &mut run {
+        request.requested_model.as_mut().unwrap().parameters =
+            vec![pb::InferenceModelParameterValue {
+                id: "context".into(),
+                value: "200k".into(),
+            }];
+    }
+    let (session, _rx, ready) = h.start_run(run).await;
+    assert_eq!(
+        ready.prompt_model_metadata.unwrap().agent_token_limit,
+        Some(200_000)
+    );
+    let background = ready.summarization.unwrap().background.unwrap();
+    assert_eq!(background.unused_tokens_threshold_to_start, Some(10_000));
+    assert_eq!(
+        background.unused_percent_tokens_threshold_to_start,
+        Some(0.1)
+    );
+    assert_eq!(background.unused_tokens_threshold_to_persist, Some(5_000));
+    assert_eq!(
+        background.unused_percent_tokens_threshold_to_persist,
+        Some(0.05)
+    );
+    session.close();
 }

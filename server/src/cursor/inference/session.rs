@@ -5,7 +5,7 @@ use crate::{
         protocol::{connect, proto::inference as pb},
         transport::{OrderedInbox, OutputHub},
     },
-    model::{ModelInvocation, ModelType},
+    model::{ModelConfig, ModelInvocation, ModelType},
     provider::{ModelEvent, Provider},
     store::Store,
     Error, Result,
@@ -194,9 +194,7 @@ impl Session {
                         is_gpt5_family: model_id.contains("gpt-5"),
                         is_codex_family: model_id.contains("codex"),
                         is_claude_4x: vendor == "anthropic",
-                        agent_token_limit: configured
-                            .as_ref()
-                            .and_then(|m| m.context_window_tokens)
+                        agent_token_limit: context_window_tokens(selected, configured.as_ref())?
                             .map(|v| v.min(i32::MAX as u64) as i32),
                         ..Default::default()
                     };
@@ -222,6 +220,7 @@ impl Session {
                             summarization: Some(pb::RunInferenceSummarizationConfig {
                                 model: Some(selected.clone()),
                                 is_fallback_to_main_model: true,
+                                background: Some(background_summarization()),
                                 ..Default::default()
                             }),
                             ..Default::default()
@@ -321,26 +320,40 @@ impl Session {
             if let Some(model_id) = request.model_id.as_ref().filter(|id| !id.is_empty()) {
                 selected.model_id = model_id.clone();
             }
-            if !selected
+            let configured = if selected
                 .model_id
                 .starts_with(crate::plugin::ADAPTER_ID_PREFIX)
-                && self.inner.store.model(&selected.model_id).await?.is_none()
             {
-                return Err(Error::Protocol(
-                    "inference invocation must select a configured BYOK model".into(),
-                ));
-            }
-            Ok(ModelInvocation {
-                call_id: uuid::Uuid::new_v4().to_string(),
-                run_id: self.inner.id.clone(),
-                conversation_id: run.conversation_id,
-                provider_call_index: index,
-                request: request::compile(&request, &selected)?,
-            })
+                None
+            } else {
+                Some(
+                    self.inner
+                        .store
+                        .model(&selected.model_id)
+                        .await?
+                        .ok_or_else(|| {
+                            Error::Protocol(
+                                "inference invocation must select a configured BYOK model".into(),
+                            )
+                        })?,
+                )
+            };
+            let context_window_tokens = context_window_tokens(&selected, configured.as_ref())?;
+            let request = request::compile(&request, &selected)?;
+            Ok((
+                ModelInvocation {
+                    call_id: uuid::Uuid::new_v4().to_string(),
+                    run_id: self.inner.id.clone(),
+                    conversation_id: run.conversation_id,
+                    provider_call_index: index,
+                    request,
+                },
+                context_window_tokens,
+            ))
         }
         .await;
-        let invocation = match prepared {
-            Ok(invocation) => invocation,
+        let (invocation, context_window_tokens) = match prepared {
+            Ok(prepared) => prepared,
             Err(error) => {
                 self.send(response::end(&id, Some(&error)));
                 return;
@@ -361,10 +374,11 @@ impl Session {
                 model_id = model,
                 message_count = invocation.request.history.len(),
                 tool_count = invocation.request.prompt.tools.len(),
+                context_window_tokens,
                 "starting Cursor inference invocation"
             );
             let mut stream = session.inner.provider.stream(invocation, token.clone());
-            let mut output = response::Output::default();
+            let mut output = response::Output::new(context_window_tokens);
             let result = async {
                 loop {
                     let event = tokio::select! { _ = token.cancelled() => return Err(Error::Cancelled), event = stream.next() => event };
@@ -404,5 +418,28 @@ impl Session {
                 self.close();
             }
         }
+    }
+}
+
+/// A Cursor-selected context is authoritative; the saved model value applies
+/// only when Cursor sent none (same rule as `ModelConfig::configure`).
+fn context_window_tokens(
+    selected: &pb::InferenceRequestedModel,
+    configured: Option<&ModelConfig>,
+) -> Result<Option<u64>> {
+    Ok(request::model(selected)?
+        .context_window_tokens
+        .or_else(|| configured.and_then(|model| model.context_window_tokens)))
+}
+
+/// Cursor starts proactive summarization only when RunReady carries these
+/// thresholds; the values match the Cursor local agent defaults.
+fn background_summarization() -> pb::RunInferenceBackgroundSummarizationConfig {
+    pb::RunInferenceBackgroundSummarizationConfig {
+        unused_tokens_threshold_to_start: Some(10_000),
+        unused_percent_tokens_threshold_to_start: Some(0.1),
+        unused_tokens_threshold_to_persist: Some(5_000),
+        unused_percent_tokens_threshold_to_persist: Some(0.05),
+        ..Default::default()
     }
 }
