@@ -54,9 +54,12 @@ impl Default for TokenPricingSettings {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProxyMode {
+    /// Follow the system proxy (Windows/macOS settings and proxy environment variables).
     #[default]
     Default,
     Custom,
+    /// Use no proxy at all, not even the system one.
+    None,
 }
 
 impl ProxyMode {
@@ -578,6 +581,37 @@ mod tests {
             ProxyMode::Default
         );
         assert!(serde_json::from_str::<ProxyMode>("\"system\"").is_err());
+    }
+
+    #[test]
+    fn proxy_off_uses_the_none_wire_value() {
+        assert_eq!(serde_json::to_string(&ProxyMode::None).unwrap(), "\"none\"");
+        assert_eq!(
+            serde_json::from_str::<ProxyMode>("\"none\"").unwrap(),
+            ProxyMode::None
+        );
+    }
+
+    #[tokio::test]
+    async fn proxy_off_saves_without_an_address() {
+        let directory = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", directory.path().join("test.db").display());
+        let store = Store::connect(&url).await.unwrap();
+        let saved = store
+            .set_proxy_settings(ProxySettingsInput {
+                mode: ProxyMode::None,
+                address: String::new(),
+                auth_enabled: false,
+                username: String::new(),
+                password: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(saved.mode, ProxyMode::None);
+        assert_eq!(
+            store.proxy_settings_secret().await.unwrap().mode,
+            ProxyMode::None
+        );
     }
 
     #[test]

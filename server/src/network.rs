@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 
 use crate::{
-    store::{ProxySettingsSecret, Store},
+    store::{ProxyMode, ProxySettingsSecret, Store},
     Error, Result,
 };
 
@@ -98,11 +98,19 @@ pub async fn client_builder(store: &Store) -> Result<reqwest::ClientBuilder> {
     // Use the platform TLS stack for provider cipher support. The reqwest
     // native-tls-alpn feature negotiates HTTP/2 on supporting upstreams so
     // concurrent requests can share a pooled TLS connection.
-    let mut builder = reqwest::Client::builder().use_native_tls();
-    if settings.mode.is_custom() {
-        builder = builder.proxy(custom_proxy(&settings)?);
-    }
-    Ok(builder)
+    apply_proxy(reqwest::Client::builder().use_native_tls(), &settings)
+}
+
+/// Default keeps reqwest's automatic system proxy; None clears every proxy.
+fn apply_proxy(
+    builder: reqwest::ClientBuilder,
+    settings: &ProxySettingsSecret,
+) -> Result<reqwest::ClientBuilder> {
+    Ok(match settings.mode {
+        ProxyMode::Default => builder,
+        ProxyMode::Custom => builder.proxy(custom_proxy(settings)?),
+        ProxyMode::None => builder.no_proxy(),
+    })
 }
 
 pub async fn client(store: &Store) -> Result<reqwest::Client> {
@@ -111,11 +119,12 @@ pub async fn client(store: &Store) -> Result<reqwest::Client> {
 
 pub async fn blocking_client_builder(store: &Store) -> Result<reqwest::blocking::ClientBuilder> {
     let settings = store.proxy_settings_secret().await?;
-    let mut builder = reqwest::blocking::Client::builder().use_native_tls();
-    if settings.mode.is_custom() {
-        builder = builder.proxy(custom_proxy(&settings)?);
-    }
-    Ok(builder)
+    let builder = reqwest::blocking::Client::builder().use_native_tls();
+    Ok(match settings.mode {
+        ProxyMode::Default => builder,
+        ProxyMode::Custom => builder.proxy(custom_proxy(&settings)?),
+        ProxyMode::None => builder.no_proxy(),
+    })
 }
 
 fn custom_proxy(settings: &ProxySettingsSecret) -> Result<reqwest::Proxy> {
@@ -157,7 +166,6 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
-    use crate::store::ProxyMode;
 
     fn custom_settings(address: String) -> ProxySettingsSecret {
         ProxySettingsSecret {
@@ -222,5 +230,72 @@ mod tests {
                 .is_err(),
             "loopback destination unexpectedly reached the configured proxy"
         );
+    }
+
+    fn settings(mode: ProxyMode) -> ProxySettingsSecret {
+        ProxySettingsSecret {
+            mode,
+            ..custom_settings(String::new())
+        }
+    }
+
+    /// A server that answers one request with "ok".
+    async fn ok_server() -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = [0_u8; 1024];
+                let _ = socket.read(&mut request).await;
+                let _ = socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    )
+                    .await;
+            }
+        });
+        (address, task)
+    }
+
+    /// A proxy address nothing listens on, like a proxy app that has exited.
+    fn dead_proxy() -> reqwest::Proxy {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn proxy_off_ignores_every_proxy_and_connects_directly() {
+        let (target, server) = ok_server().await;
+        let builder = reqwest::Client::builder().proxy(dead_proxy());
+        let client = apply_proxy(builder, &settings(ProxyMode::None))
+            .unwrap()
+            .build()
+            .unwrap();
+        let body = client
+            .get(format!("http://{target}"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(body, "ok");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn default_mode_keeps_the_proxies_it_is_given() {
+        let (target, server) = ok_server().await;
+        let builder = reqwest::Client::builder().proxy(dead_proxy());
+        let client = apply_proxy(builder, &settings(ProxyMode::Default))
+            .unwrap()
+            .build()
+            .unwrap();
+        assert!(client.get(format!("http://{target}")).send().await.is_err());
+        server.abort();
     }
 }

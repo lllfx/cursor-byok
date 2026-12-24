@@ -97,7 +97,7 @@
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 37,
+          "line": 42,
           "column": 8
         },
         {
@@ -623,12 +623,12 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 59,
+          "line": 64,
           "column": 24
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 74,
+          "line": 79,
           "column": 50
         }
       ]
@@ -946,7 +946,7 @@
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 32,
+          "line": 37,
           "column": 66
         },
         {
@@ -1064,7 +1064,7 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 75,
+          "line": 80,
           "column": 134
         }
       ]
@@ -1467,7 +1467,7 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 55,
+          "line": 60,
           "column": 59
         }
       ]
@@ -1531,7 +1531,7 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 41,
+          "line": 46,
           "column": 29
         }
       ]
@@ -1576,7 +1576,7 @@
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 69,
+          "line": 74,
           "column": 135
         },
         {
@@ -1712,13 +1712,8 @@
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 29,
-          "column": 90
-        },
-        {
-          "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 46,
-          "column": 166
+          "line": 31,
+          "column": 31
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
@@ -2433,17 +2428,17 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 45,
+          "line": 50,
           "column": 20
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 46,
+          "line": 51,
           "column": 62
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 69,
+          "line": 74,
           "column": 46
         }
       ]
@@ -2770,23 +2765,6 @@
         }
       ]
     },
-    "844b8cc8dff7c1d8": {
-      "source": "默认",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 29,
-          "column": 80
-        },
-        {
-          "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 46,
-          "column": 129
-        }
-      ]
-    },
     "857d282a0213d785": {
       "source": "外部 API",
       "kind": "text",
@@ -2977,7 +2955,7 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 64,
+          "line": 69,
           "column": 169
         }
       ]
@@ -3034,6 +3012,18 @@
           "file": "shell/AppLayout.tsx",
           "line": 60,
           "column": 62
+        }
+      ]
+    },
+    "935d141bb2180f57": {
+      "source": "关闭（不使用代理）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ProxySettingsCard.tsx",
+          "line": 32,
+          "column": 29
         }
       ]
     },
@@ -3348,7 +3338,7 @@
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 33,
+          "line": 38,
           "column": 103
         },
         {
@@ -3439,12 +3429,12 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 63,
+          "line": 68,
           "column": 24
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 75,
+          "line": 80,
           "column": 50
         }
       ]
@@ -3523,6 +3513,18 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 108,
           "column": 15
+        }
+      ]
+    },
+    "a8dde53e57493f4a": {
+      "source": "跟随系统代理",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ProxySettingsCard.tsx",
+          "line": 30,
+          "column": 32
         }
       ]
     },
@@ -3877,12 +3879,12 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 50,
+          "line": 55,
           "column": 22
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 71,
+          "line": 76,
           "column": 48
         }
       ]
@@ -4251,12 +4253,12 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 54,
+          "line": 59,
           "column": 22
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 72,
+          "line": 77,
           "column": 48
         }
       ]
@@ -4538,7 +4540,7 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 72,
+          "line": 77,
           "column": 121
         }
       ]
@@ -4550,7 +4552,7 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 75,
+          "line": 80,
           "column": 123
         }
       ]
@@ -5035,7 +5037,7 @@
       "refs": [
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 72,
+          "line": 77,
           "column": 132
         }
       ]
@@ -5235,7 +5237,7 @@
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
-          "line": 33,
+          "line": 38,
           "column": 91
         },
         {
