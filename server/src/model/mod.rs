@@ -3,6 +3,7 @@
 mod checkpoint;
 mod configuration;
 mod conversation;
+mod images;
 mod inference;
 mod message;
 mod observability;
@@ -15,6 +16,7 @@ mod tool_result_replay;
 pub use checkpoint::*;
 pub use configuration::*;
 pub use conversation::*;
+pub(crate) use images::fit_images;
 pub use inference::*;
 pub use message::*;
 pub use observability::*;
